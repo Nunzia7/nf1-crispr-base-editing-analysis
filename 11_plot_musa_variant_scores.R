@@ -5,15 +5,15 @@ suppressPackageStartupMessages({
 })
 
 # -----------------------------------------------------------------------------
-# Plot di una singola condizione lungo la posizione proteica di NF1.
-# Tutte le guide/varianti sono colorate in base allo score renovo
-# e annotate con il cambio aminoacidico/HGVSp.
+# Plot for a single condition across NF1 protein positions.
+# All guides/variants are colored by their renovo score
+# and annotated with the amino acid change (HGVSp).
 # -----------------------------------------------------------------------------
 
 project_dir <- Sys.getenv("ANALYSIS_DIR", unset = file.path(getwd(), "analysis"))
 
-# Parametri modificabili da RStudio.
-# Da terminale si possono sovrascrivere con 2 argomenti, per esempio:
+# Parameters can be edited in RStudio.
+# From the terminal, override them by passing two arguments. For example:
 #   Rscript --vanilla scripts/plot_nf1_probability_class_single_condition.R UN_vs_T0 enriched
 condition_to_plot <- "starv_vs_UN"
 direction_to_plot <- "depleted"
