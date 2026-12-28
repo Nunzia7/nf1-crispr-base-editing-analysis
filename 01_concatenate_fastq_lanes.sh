@@ -21,7 +21,10 @@ for sample_dir in "${INPUT_DIR}"/Sample_*; do
     echo "Processing ${sample_name}"
 
     # Sort lane files to keep a reproducible concatenation order.
-    mapfile -t r1_files < <(find "${sample_dir}" -maxdepth 1 -name '*_L00*_R1_001.fastq.gz' | sort)
+    r1_files=()
+    while IFS= read -r lane_file; do
+        r1_files+=("${lane_file}")
+    done < <(find "${sample_dir}" -maxdepth 1 -name '*_L00*_R1_001.fastq.gz' | sort)
 
     if [[ ${#r1_files[@]} -eq 0 ]]; then
         echo "WARNING: no R1 FASTQ files found in ${sample_dir}" >&2

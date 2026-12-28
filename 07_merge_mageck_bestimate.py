@@ -43,7 +43,18 @@ def read_bestimate_tables(
 
 def read_mageck_sgrna_summary(path: Path) -> pd.DataFrame:
     """Read a tab-delimited MAGeCK sgRNA summary file."""
-    return pd.read_csv(path, sep="\t")
+    result = pd.read_csv(path, sep="\t")
+    missing = {"sgrna", "Gene", "LFC", "FDR"} - set(result.columns)
+    if missing:
+        raise ValueError(f"{path} is missing MAGeCK columns: {sorted(missing)}")
+    if result["sgrna"].isna().any() or result["sgrna"].duplicated().any():
+        raise ValueError(f"{path} contains missing or duplicate sgRNA IDs")
+    return result
+
+
+def as_boolean(series: pd.Series) -> pd.Series:
+    """Interpret CSV booleans without treating the string 'False' as true."""
+    return series.fillna(False).astype(str).str.strip().str.lower().isin({"true", "t", "1", "yes"})
 
 
 def build_bestimate_per_guide(
@@ -67,6 +78,10 @@ def build_bestimate_per_guide(
     if missing:
         raise ValueError(f"crispr_df is missing required columns: {missing}")
 
+    if crispr["CRISPR_PAM_Sequence"].isna().any():
+        raise ValueError("crispr_df contains missing CRISPR_PAM_Sequence values")
+    if crispr["CRISPR_PAM_Sequence"].duplicated().any():
+        raise ValueError("crispr_df contains duplicate CRISPR_PAM_Sequence values")
     base_cols = required_cols + (["Hugo_Symbol"] if "Hugo_Symbol" in crispr.columns else [])
     base = crispr[base_cols].drop_duplicates("CRISPR_PAM_Sequence").copy()
 
@@ -75,8 +90,12 @@ def build_bestimate_per_guide(
 
     agg = {"Edit_Location": "count"}
     if "Edit_in_Exon" in edit.columns:
+        edit = edit.copy()
+        edit["Edit_in_Exon"] = as_boolean(edit["Edit_in_Exon"])
         agg["Edit_in_Exon"] = "sum"
     if "Edit_in_CDS" in edit.columns:
+        edit = edit.copy()
+        edit["Edit_in_CDS"] = as_boolean(edit["Edit_in_CDS"])
         agg["Edit_in_CDS"] = "sum"
 
     per = (
@@ -112,6 +131,8 @@ def build_bestimate_per_guide(
         ann_key = None
 
     if ann_key:
+        if ann[ann_key].isna().any() or ann[ann_key].duplicated().any():
+            raise ValueError(f"Annotated library has missing or duplicate {ann_key} values")
         ann_cols = [ann_key] + [col for col in ["ID", "Gene", "Hugo_Symbol"] if col in ann.columns]
         ann_small = ann[ann_cols].drop_duplicates(ann_key)
         out = out.merge(ann_small, left_on=ann_key, right_on=ann_key, how="left", suffixes=("", "_library"))
@@ -130,12 +151,17 @@ def merge_mageck_with_bestimate(
         raise ValueError(f"MAGeCK table is missing join column: {join_left}")
     if join_right not in best_per_guide.columns:
         raise ValueError(f"BEestimate table is missing join column: {join_right}")
+    if best_per_guide[join_right].isna().any():
+        raise ValueError(f"BEstimate join column {join_right} contains missing guide IDs")
+    if best_per_guide[join_right].duplicated().any():
+        raise ValueError(f"BEstimate join column {join_right} contains duplicate guide IDs")
 
     return mageck.merge(
         best_per_guide,
         left_on=join_left,
         right_on=join_right,
         how="left",
+        validate="many_to_one",
         indicator=True,
     )
 
@@ -146,9 +172,9 @@ def add_cleanliness_flags(df: pd.DataFrame) -> pd.DataFrame:
     if "n_edit_positions" in out.columns:
         out["single_edit"] = out["n_edit_positions"].fillna(0).astype(int) == 1
     if "has_edit_in_cds" in out.columns:
-        out["edit_in_cds"] = out["has_edit_in_cds"].fillna(False).astype(bool)
+        out["edit_in_cds"] = as_boolean(out["has_edit_in_cds"])
     if "Poly_T" in out.columns:
-        out["no_poly_t"] = ~out["Poly_T"].fillna(False).astype(bool)
+        out["no_poly_t"] = out["Poly_T"].notna() & ~as_boolean(out["Poly_T"])
     if "GC%" in out.columns:
         gc = pd.to_numeric(out["GC%"], errors="coerce")
         out["GC_ok"] = gc.between(30, 75)
@@ -177,8 +203,10 @@ def write_outputs(
 
     merged_only = df[df["_merge"] == "both"].copy() if "_merge" in df.columns else df
 
-    enriched = merged_only.sort_values(["FDR", "LFC"], ascending=[True, False]).head(top_n)
-    depleted = merged_only.sort_values(["FDR", "LFC"], ascending=[True, True]).head(top_n)
+    merged_only["LFC"] = pd.to_numeric(merged_only["LFC"], errors="coerce")
+    merged_only["FDR"] = pd.to_numeric(merged_only["FDR"], errors="coerce")
+    enriched = merged_only[merged_only["LFC"] > 0].sort_values(["FDR", "LFC"], ascending=[True, False]).head(top_n)
+    depleted = merged_only[merged_only["LFC"] < 0].sort_values(["FDR", "LFC"], ascending=[True, True]).head(top_n)
 
     enriched_path = outdir / "top_enriched.csv"
     depleted_path = outdir / "top_depleted.csv"
@@ -192,7 +220,7 @@ def write_outputs(
         clean_sig = clean_sig[clean_sig["clean_single_edit_cds"] == True]
     if "GC_ok" in clean_sig.columns:
         clean_sig = clean_sig[clean_sig["GC_ok"].fillna(False)]
-    clean_sig = clean_sig.sort_values(["FDR", "LFC"], ascending=[True, False]).head(top_n)
+    clean_sig = clean_sig.sort_values(["FDR", "LFC"], ascending=[True, False])
 
     clean_sig_path = outdir / f"clean_single_edit_cds_FDRlt{fdr_threshold:g}.csv"
     clean_sig.to_csv(clean_sig_path, index=False)
@@ -213,6 +241,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-dir", type=Path, default=default_project_dir)
     parser.add_argument("--analysis-dir", type=Path, default=default_analysis_dir)
+    parser.add_argument("--actwin", default=os.environ.get("ACTWIN", "4-8"), help="BEstimate activity window, e.g. 4-8 or 3-9")
     parser.add_argument("--bestimate-dir", type=Path, default=None)
     parser.add_argument("--comparison", action="append", default=None, help="Comparison name. Can be provided multiple times.")
     parser.add_argument("--crispr-df", type=Path, default=None)
@@ -234,14 +263,16 @@ def main() -> None:
 
     project_dir = args.project_dir
     analysis_dir = args.analysis_dir
-    bestimate_dir = args.bestimate_dir or analysis_dir / "bestimate_out_plus_vep_full"
+    if not args.actwin or "/" in args.actwin or ".." in args.actwin:
+        raise ValueError("--actwin must be a window such as 4-8 or 3-9")
+    bestimate_dir = args.bestimate_dir or analysis_dir / f"bestimate_out_plus_vep_full_act{args.actwin}"
     comparisons = args.comparison or ["starv_vs_UN"]
 
-    crispr_df = args.crispr_df or bestimate_dir / "NF1_NGN_A2G_act4-8_crispr_df.csv"
-    edit_df = args.edit_df or bestimate_dir / "NF1_NGN_A2G_act4-8_edit_df.csv"
+    crispr_df = args.crispr_df or bestimate_dir / f"NF1_NGN_A2G_act{args.actwin}_crispr_df.csv"
+    edit_df = args.edit_df or bestimate_dir / f"NF1_NGN_A2G_act{args.actwin}_edit_df.csv"
     annotated = args.annotated_library or project_dir / "input" / "NGN_library.csv"
     mageck_dir = args.mageck_dir or analysis_dir / "mageck_test_trim_22"
-    out_root = args.out_root or analysis_dir / "mageck_test_x_bestimate_nf1"
+    out_root = args.out_root or analysis_dir / f"mageck_test_x_bestimate_nf1_act{args.actwin}"
     focus_gene = args.focus_gene or None
 
     crispr, edit, ann = read_bestimate_tables(crispr_df, edit_df, annotated)

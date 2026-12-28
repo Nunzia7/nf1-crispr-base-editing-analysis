@@ -14,12 +14,18 @@ suppressPackageStartupMessages({
 # instead of editing hard-coded local/HPC paths in the script.
 project_dir <- Sys.getenv("PROJECT_DIR", unset = getwd())
 analysis_dir <- Sys.getenv("ANALYSIS_DIR", unset = file.path(project_dir, "analysis"))
-in_dir  <- Sys.getenv("BESTIMATE_DIR", unset = file.path(analysis_dir, "bestimate_out_plus_vep_full"))
+actwin <- Sys.getenv("ACTWIN", unset = "4-8")
+ofile <- Sys.getenv("OFILE", unset = paste0("NF1_NGN_A2G_act", actwin))
+merge_dir <- Sys.getenv("MERGE_DIR", unset = file.path(analysis_dir, paste0("mageck_test_x_bestimate_nf1_act", actwin)))
+conditions <- strsplit(Sys.getenv("COMPARISONS", unset = "starv_vs_UN"), ",", fixed = TRUE)[[1]]
+conditions <- trimws(conditions)
+if (any(!nzchar(conditions))) stop("COMPARISONS must contain nonempty names")
+in_dir  <- Sys.getenv("BESTIMATE_DIR", unset = file.path(analysis_dir, paste0("bestimate_out_plus_vep_full_act", actwin)))
 out_dir <- file.path(in_dir, "plots_bestimate_nf1")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
-crispr_file <- file.path(in_dir, "NF1_NGN_A2G_act4-8_crispr_df.csv")
-edit_file   <- file.path(in_dir, "NF1_NGN_A2G_act4-8_edit_df.csv")
+crispr_file <- file.path(in_dir, paste0(ofile, "_crispr_df.csv"))
+edit_file   <- file.path(in_dir, paste0(ofile, "_edit_df.csv"))
 
 # ---------------------------
 # read data
@@ -236,10 +242,8 @@ fwrite(top_candidates, file.path(out_dir, "NF1_top_candidates_CDS_guides.csv"))
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 #conditions = c("DM1_1_vs_DM1_5","DM1_1_vs_UN","DM1_5_vs_UN","RMC_vs_UN","UN_vs_T0")
-conditions = c("starv_vs_UN")
-
 for (condition in conditions){
-merged <- read.delim(file.path(analysis_dir, "mageck_test_x_bestimate_nf1", condition, "merged_mageck_test_bestimate.tsv"), sep = "\t")
+merged <- read.delim(file.path(merge_dir, condition, "merged_mageck_test_bestimate.tsv"), sep = "\t")
 enriched <- merged %>% filter(LFC>1,FDR<0.05,Gene=="NF1",!is.na(n_edit_positions))
 
 crispr_enriched <- enriched %>%
@@ -271,7 +275,7 @@ ngn_library_enriched <- ngn_library_tot %>% filter(ID %in% enriched$sgrna)
 #protein_df <- read.csv("${PROJECT_DIR}/bestimate_out_plus_vep_enriched/NF1_NGN_A2G_act4-8_protein_df.csv")
 
 protein_df <- read.csv(
-  file.path(in_dir, "NF1_NGN_A2G_act4-8_protein_df.csv")
+  file.path(in_dir, paste0(ofile, "_protein_df.csv"))
 )
 
 table(protein_df$Domain == "" | is.na(protein_df$Domain))
@@ -298,7 +302,7 @@ plot_df <- plot_df %>%
 
 
 #write.csv(plot_df,"${PROJECT_DIR}/bestimate_out/mageck_test_x_bestimate_nf1/mageck_enriched_bestimate_plus_vep.csv")
-write.csv(plot_df,file.path(analysis_dir, "mageck_test_x_bestimate_nf1", condition, "mageck_enriched_bestimate_plus_vep.csv"))
+write.csv(plot_df,file.path(merge_dir, condition, "mageck_enriched_bestimate_plus_vep.csv"), row.names = FALSE)
 
 
 # tabella domini minimale da disegnare sotto
@@ -395,18 +399,16 @@ p_amm <- ggplot(plot_df, aes(x = Protein_Position, y = LFC)) +
 #ggsave("${PROJECT_DIR}/bestimate_out/mageck_test_x_bestimate_nf1/domains.pdf", p,device = "pdf", width = 20, height = 5)
 #ggsave("${PROJECT_DIR}/bestimate_out/mageck_test_x_bestimate_nf1/domains_amm.png", p_amm,device = "png", width = 20, height = 5)
 
-ggsave(file.path(analysis_dir, "mageck_test_x_bestimate_nf1", condition, "domains.png"), p,device = "png", width = 20, height = 5)
-ggsave(file.path(analysis_dir, "mageck_test_x_bestimate_nf1", condition, "domains.pdf"), p,device = "pdf", width = 20, height = 5)
-ggsave(file.path(analysis_dir, "mageck_test_x_bestimate_nf1", condition, "domains_amm.png"), p_amm,device = "png", width = 20, height = 5)
+ggsave(file.path(merge_dir, condition, "domains.png"), p,device = "png", width = 20, height = 5)
+ggsave(file.path(merge_dir, condition, "domains.pdf"), p,device = "pdf", width = 20, height = 5)
+ggsave(file.path(merge_dir, condition, "domains_amm.png"), p_amm,device = "png", width = 20, height = 5)
 }
 
-
-conditions = c("starv_vs_UN")
 
 ngn_library_tot <- read.csv(file.path(project_dir, "input", "NGN_library.csv"))
 
 protein_df <- read.csv(
-  file.path(in_dir, "NF1_NGN_A2G_act4-8_protein_df.csv")
+  file.path(in_dir, paste0(ofile, "_protein_df.csv"))
 )
 
 domains <- data.frame(
@@ -425,11 +427,11 @@ domain_colors <- c(
 
 for (condition in conditions) {
   
-  out_dir <- file.path(analysis_dir, "mageck_test_x_bestimate_nf1", condition)
+  out_dir <- file.path(merge_dir, condition)
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
   
   merged <- read.delim(
-    paste0(out_dir, "merged_mageck_test_bestimate.tsv"),
+    file.path(out_dir, "merged_mageck_test_bestimate.tsv"),
     sep = "\t"
   )
   

@@ -12,16 +12,16 @@ set -euo pipefail
 # BEstimate SLURM script
 #
 # Usage examples:
-#   sbatch run_bestimate.sbatch
+#   sbatch 06_run_bestimate.sbatch
 #
 #   # Override parameters at submission time:
-#   sbatch --export=ALL,EDIT=C,EDIT_TO=T,OFILE=NF1_NGN_CBE_act4-8 run_bestimate.sbatch
+#   sbatch --export=ALL,EDIT=C,EDIT_TO=T,OFILE=NF1_NGN_CBE_act4-8 06_run_bestimate.sbatch
 #
 # Notes:
 # - This script assumes you already have a conda env named "bestimate".
-# - By default it runs WITHOUT -vep (faster; no external API calls).
-#   To enable VEP (needs internet access from compute nodes), submit with:
-#     sbatch --export=ALL,USE_VEP=1 run_bestimate.sbatch
+# - By default it runs WITH -vep (needs internet access from compute nodes).
+#   To disable VEP, submit with:
+#     sbatch --export=ALL,USE_VEP=0 06_run_bestimate.sbatch
 ###############################################################################
 
 # -----------------------------
@@ -60,7 +60,7 @@ PROTOLEN=${PROTOLEN:-23}
 EDIT=${EDIT:-A}
 EDIT_TO=${EDIT_TO:-G}
 
-OUTDIR=${OUTDIR:-${ANALYSIS_DIR}/bestimate_out_plus_vep_full}
+OUTDIR=${OUTDIR:-${ANALYSIS_DIR}/bestimate_out_plus_vep_full_act${ACTWIN}}
 OFILE=${OFILE:-${GENE}_${PAMSEQ}_${EDIT}2${EDIT_TO}_act${ACTWIN}}
 
 USE_VEP=${USE_VEP:-1}
@@ -154,7 +154,7 @@ seq = crispr_df["gRNA_Target_Sequence"].astype(str)
 crispr_df["GC%"] = ((seq.str.count("G") + seq.str.count("C")) * 100.0 / seq.str.len()).fillna(0)
 
 # Make sure guide_in_CDS is boolean-ish
-crispr_df["guide_in_CDS"] = crispr_df["guide_in_CDS"].astype(bool)
+crispr_df["guide_in_CDS"] = crispr_df["guide_in_CDS"].astype(str).str.strip().str.lower().isin(("true", "t", "1", "yes"))
 
 crispr_df.to_csv(r"${CRISPR_DF_OUT}", index=False)
 print("Wrote", r"${CRISPR_DF_OUT}", "rows=", len(crispr_df))

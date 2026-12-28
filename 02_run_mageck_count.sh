@@ -25,7 +25,7 @@
 
 set -euo pipefail
 
-MAGECK_ENV="${MAGECK_ENV:-mageck}"
+MAGECK_ENV="${MAGECK_ENV-mageck}"
 PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 ANALYSIS_DIR="${ANALYSIS_DIR:-${PROJECT_DIR}/analysis}"
 OUT_DIR="${OUT_DIR:-${ANALYSIS_DIR}}"
@@ -44,19 +44,35 @@ if [[ -n "${MAGECK_ENV}" ]]; then
   fi
 fi
 
-FASTQ_FILES=(
-  "${ANALYSIS_DIR}/Sample_S68582_HCC_starv.fastq.gz"
-  "${ANALYSIS_DIR}/Sample_S68581_HCC_UN.fastq.gz"
-)
-
-SGRNA_LIST="${SGRNA_LIST:-${PROJECT_DIR}/input/library_complete.csv}"
-NEGATIVE_CONTROL_SGRNA_LIST="${NEGATIVE_CONTROL_SGRNA_LIST:-${PROJECT_DIR}/input/negative_controls.txt}"
 SAMPLE_LABELS="${SAMPLE_LABELS:-S68582_HCC_starv,S68581_HCC_UN}"
+IFS=',' read -r -a sample_labels_array <<< "${SAMPLE_LABELS}"
+if [[ -n "${FASTQ_FILES:-}" ]]; then
+  IFS=',' read -r -a fastq_files_array <<< "${FASTQ_FILES}"
+else
+  fastq_files_array=()
+  for sample_label in "${sample_labels_array[@]}"; do
+    fastq_files_array+=("${ANALYSIS_DIR}/Sample_${sample_label}.fastq.gz")
+  done
+fi
+if [[ ${#fastq_files_array[@]} -ne ${#sample_labels_array[@]} || ${#fastq_files_array[@]} -eq 0 ]]; then
+  echo "ERROR: FASTQ_FILES must contain one comma-separated path per SAMPLE_LABELS entry" >&2
+  exit 1
+fi
+for fastq_file in "${fastq_files_array[@]}"; do
+  [[ -f "${fastq_file}" ]] || { echo "ERROR: missing FASTQ: ${fastq_file}" >&2; exit 1; }
+done
+
+SGRNA_LIST="${SGRNA_LIST:-${PROJECT_DIR}/input/library_complete_G1_corrected.csv}"
+NEGATIVE_CONTROL_SGRNA_LIST="${NEGATIVE_CONTROL_SGRNA_LIST:-${PROJECT_DIR}/input/negative_controls.txt}"
 OUTPUT_PREFIX="${OUTPUT_PREFIX:-mageck_count_trim_22_aug_2026}"
+[[ -f "${SGRNA_LIST}" && -f "${NEGATIVE_CONTROL_SGRNA_LIST}" ]] || {
+  echo "ERROR: missing guide library or negative-control ID file" >&2
+  exit 1
+}
 
 mageck count \
   -l "${SGRNA_LIST}" \
-  --fastq "${FASTQ_FILES[@]}" \
+  --fastq "${fastq_files_array[@]}" \
   --control-sgrna "${NEGATIVE_CONTROL_SGRNA_LIST}" \
   -n "${OUT_DIR}/${OUTPUT_PREFIX}" \
   --trim-5 "${TRIM_5:-22}" \

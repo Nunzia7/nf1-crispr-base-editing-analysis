@@ -53,10 +53,10 @@ def output_colname(source_col: str, output_prefix: str) -> str:
     return f"{output_prefix}{source_col}"
 
 
-def default_merged_path(analysis_root: Path, comparison: str) -> Path:
+def default_merged_path(analysis_root: Path, comparison: str, actwin: str = "4-8") -> Path:
     return (
         analysis_root
-        / "mageck_test_x_bestimate_nf1"
+        / f"mageck_test_x_bestimate_nf1_act{actwin}"
         / comparison
         / "merged_mageck_test_bestimate_plus_vep.csv"
     )
@@ -177,10 +177,11 @@ def main():
         default=DEFAULT_ANALYSIS_ROOT,
         type=Path,
         help=(
-            "Analysis directory containing mageck_test_x_bestimate_nf1/. "
+            "Analysis directory containing mageck_test_x_bestimate_nf1_act4-8/. "
             "Used only when --merged is not provided. Default: %(default)s"
         ),
     )
+    parser.add_argument("--actwin", default="4-8", help="BEstimate activity window used for the merged table")
     parser.add_argument(
         "--merged",
         default=None,
@@ -206,7 +207,9 @@ def main():
     )
     args = parser.parse_args()
 
-    merged_path = args.merged or default_merged_path(args.analysis_root, args.comparison)
+    if not args.actwin or "/" in args.actwin or ".." in args.actwin:
+        parser.error("--actwin must be a window such as 4-8 or 3-9")
+    merged_path = args.merged or default_merged_path(args.analysis_root, args.comparison, args.actwin)
     output_path = args.out or default_output_path(args.comparison)
     output_prefix = args.output_prefix or f"{args.comparison}_"
 

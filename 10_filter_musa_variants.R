@@ -210,9 +210,10 @@ run_filtering_for_comparison <- function(file_name, comparison) {
   )
 }
 
-starv_vs_UN_tables <- run_filtering_for_comparison(
-  file_name = "musa_predictions_with_starv_vs_UN_screen_stats_expanded.csv",
-  comparison = "starv_vs_UN"
+comparison <- Sys.getenv("COMPARISON", unset = "starv_vs_UN")
+filtered_tables <- run_filtering_for_comparison(
+  file_name = paste0("musa_predictions_with_", comparison, "_screen_stats_expanded.csv"),
+  comparison = comparison
 )
 
 message("Saved filtering outputs to: ", output_dir)

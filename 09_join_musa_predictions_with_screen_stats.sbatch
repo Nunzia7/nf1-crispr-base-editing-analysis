@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=join_musa_screen_stats
-#SBATCH --output=logs/join_musa_screen_stats_%x_%j.out
-#SBATCH --error=logs/join_musa_screen_stats_%x_%j.err
+#SBATCH --output=join_musa_screen_stats_%j.out
+#SBATCH --error=join_musa_screen_stats_%j.err
 #SBATCH --time=02:00:00
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=16G
@@ -24,15 +24,16 @@ set -euo pipefail
 echo "[$(date)] Job starting on ${SLURMD_NODENAME:-unknown_node}"
 
 # Public/reusable defaults. Override these paths with --export or environment variables.
+SCRIPT_DIR=${SCRIPT_DIR:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}}
 PROJECT_DIR=${PROJECT_DIR:-$(pwd)}
 COMPARISON=${COMPARISON:-starv_vs_UN}
+ACTWIN=${ACTWIN:-4-8}
 
 ANALYSIS_ROOT=${ANALYSIS_ROOT:-${PROJECT_DIR}/analysis}
 MUSA_FILE=${MUSA_FILE:-${PROJECT_DIR}/after_musa/predictions_musa.csv}
 OUT_FILE=${OUT_FILE:-${ANALYSIS_ROOT}/after_musa/musa_predictions_with_${COMPARISON}_screen_stats_expanded.csv}
-SCRIPT=${SCRIPT:-${PROJECT_DIR}/join_musa_predictions_with_screen_stats.py}
+SCRIPT=${SCRIPT:-${SCRIPT_DIR}/join_musa_predictions_with_screen_stats.py}
 
-mkdir -p "logs"
 mkdir -p "$(dirname "${OUT_FILE}")"
 
 cd "${PROJECT_DIR}"
@@ -53,6 +54,7 @@ echo "PYTHON: ${PYTHON}"
 echo "[$(date)] Running join"
 "${PYTHON}" "${SCRIPT}" \
   --comparison "${COMPARISON}" \
+  --actwin "${ACTWIN}" \
   --analysis-root "${ANALYSIS_ROOT}" \
   --musa "${MUSA_FILE}" \
   --out "${OUT_FILE}"

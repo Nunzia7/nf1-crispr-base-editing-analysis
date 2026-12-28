@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+SCRIPT_DIR="${SCRIPT_DIR:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}}"
 PYTHON_SCRIPT="${PYTHON_SCRIPT:-${SCRIPT_DIR}/plot_mageck_sgrna_volcano.py}"
 
 if [[ ! -f "${PYTHON_SCRIPT}" ]]; then

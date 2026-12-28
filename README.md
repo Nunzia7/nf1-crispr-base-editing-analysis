@@ -54,11 +54,13 @@ Python packages:
 pip install -r requirements.txt
 ```
 
-R packages used by `08_plot_bestimate_results.R`:
+R packages used by steps 8, 10, and 11:
 
 ```r
 install.packages(c("data.table", "dplyr", "stringr", "tidyr", "ggplot2", "scales"))
 ```
+
+Run the local logic checks with `python -m unittest discover -s tests -v`. MAGeCK and BEstimate themselves are external tools and require their own installation and reference data.
 
 ## BEstimate base-editing annotation input
 
@@ -83,7 +85,7 @@ The scripts are configurable, but by default they expect a structure similar to:
 ```text
 project/
 ├── input/
-│   ├── library_complete.csv
+│   ├── library_complete_G1_corrected.csv
 │   ├── negative_controls.txt
 │   └── NGN_library.csv
 ├── data/
@@ -91,12 +93,14 @@ project/
 │   └── processed_fastq/
 ├── after_musa/
 │   └── predictions_musa.csv        # MuSA-derived variant annotation/prediction table
-└── analysis/
+├── external/
+│   └── BEstimate/                 # BEstimate installation and its reference data
+└── analysis/                       # MAGeCK and BEstimate outputs
 ```
 
 ## Running the scripts
 
-All paths can be overridden with environment variables. Example:
+Run commands from this repository directory. Set `PROJECT_DIR` to the data project root and `ANALYSIS_DIR` to the run output directory. Scripts use environment variables unless a command-line option is shown. Example:
 
 ```bash
 PROJECT_DIR=/path/to/project \
@@ -115,6 +119,8 @@ MAGECK_ENV=mageck \
 bash 02_run_mageck_count.sh
 ```
 
+Step 2 defaults to this screen's corrected 5,808-guide library, `--trim-5 22`, 20 nt guide length, and the starvation/untreated sample labels. For a different run, set `SGRNA_LIST`, `NEGATIVE_CONTROL_SGRNA_LIST`, `SAMPLE_LABELS` (comma-separated), and `FASTQ_FILES` (comma-separated paths in the same order). Check the count log to confirm the actual parameters. Use the same `OUTPUT_PREFIX` in steps 2 and 3, or pass `COUNT_PREFIX`/`COUNT_FILE` to step 3. Step 3 checks that the treatment and control labels are distinct columns in the count table.
+
 MAGeCK test example:
 
 ```bash
@@ -123,13 +129,26 @@ ANALYSIS_DIR=/path/to/project/analysis \
 bash 03_run_mageck_test.sh
 ```
 
+Step 4 checks this library's 22 nt leader and compares 22 vs 23 nt trims; confirm that design before using its FASTQ conclusions for another library. Its report summarizes actual mapping and count values rather than asserting fixed quality ranges.
+
 Merge MAGeCK and BEstimate example:
 
 ```bash
 PROJECT_DIR=/path/to/project \
 ANALYSIS_DIR=/path/to/project/analysis \
-python 07_merge_mageck_bestimate.py --comparison starv_vs_UN
+python 07_merge_mageck_bestimate.py --comparison starv_vs_UN --actwin 4-8
 ```
+
+Before step 7, run step 6 with `PROJECT_DIR`, `ANALYSIS_DIR`, `BESTIMATE_REPO`, and `ENV_PREFIX` set for your installation. `ACTWIN` defaults to `4-8`; step 6 writes `bestimate_out_plus_vep_full_act4-8/`. `USE_VEP=1` is the default and needs network access. The library-as-CRISPR-table workaround requires the BEstimate library columns listed in step 6. Step 7 writes `mageck_test_x_bestimate_nf1_act4-8/<comparison>/`; its top enriched and depleted tables contain only positive and negative LFCs, respectively. Use `--actwin 3-9` when merging the alternate window.
+
+Step 8 creates `merged_mageck_test_bestimate_plus_vep.csv`, which step 9 requires. For the default comparison and window:
+
+```bash
+PROJECT_DIR=/path/to/project ANALYSIS_DIR=/path/to/project/analysis \
+ACTWIN=4-8 COMPARISONS=starv_vs_UN Rscript 08_plot_bestimate_results.R
+```
+
+Set `COMPARISONS` to a comma-separated list when processing several MAGeCK comparisons. The `ACTWIN`, `BESTIMATE_DIR`, `MERGE_DIR`, and `OFILE` settings must refer to the same BEstimate run. Step 8 needs the `*_protein_df.csv` file; run BEstimate with VEP when those annotations are required.
 
 Join MuSA variant annotations/predictions example:
 
@@ -138,9 +157,19 @@ PROJECT_DIR=/path/to/project \
 ANALYSIS_ROOT=/path/to/project/analysis \
 python join_musa_predictions_with_screen_stats.py \
   --comparison starv_vs_UN \
+  --actwin 4-8 \
   --musa /path/to/project/after_musa/predictions_musa.csv \
   --out /path/to/project/analysis/after_musa/musa_predictions_with_starv_vs_UN_screen_stats_expanded.csv
 ```
+
+The join matches MuSA `vcf_id` to BEstimate `HGVS`. One variant can match multiple guides, so joined rows can exceed MuSA input rows. Then run:
+
+```bash
+ANALYSIS_DIR=/path/to/project/analysis COMPARISON=starv_vs_UN Rscript 10_filter_musa_variants.R
+ANALYSIS_DIR=/path/to/project/analysis Rscript 11_plot_musa_variant_scores.R starv_vs_UN depleted
+```
+
+Steps 9–11 use the same analysis directory and comparison name. If comparing both activity windows, use separate output directories or explicitly separate the joined MuSA files and filtered outputs so one window does not overwrite the other.
 
 Volcano plot example:
 

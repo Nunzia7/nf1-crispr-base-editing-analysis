@@ -29,7 +29,7 @@ PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 ANALYSIS_DIR="${ANALYSIS_DIR:-${PROJECT_DIR}/analysis}"
 ORIGINAL_FASTQ_DIR="${ORIGINAL_FASTQ_DIR:-${PROJECT_DIR}/data/raw_fastq}"
 
-LIBRARY_FILE="${LIBRARY_FILE:-${PROJECT_DIR}/input/library_complete.csv}"
+LIBRARY_FILE="${LIBRARY_FILE:-${PROJECT_DIR}/input/library_complete_G1_corrected.csv}"
 NEGATIVE_CONTROLS_FILE="${NEGATIVE_CONTROLS_FILE:-${PROJECT_DIR}/input/negative_controls.txt}"
 COUNT_PREFIX="${COUNT_PREFIX:-${ANALYSIS_DIR}/mageck_count_trim_22_aug_2026}"
 COUNT_FILE="${COUNT_FILE:-${COUNT_PREFIX}.count.txt}"
@@ -46,16 +46,6 @@ echo "Analysis dir: $ANALYSIS_DIR"
 echo "Library: $LIBRARY_FILE"
 echo "Negative controls: $NEGATIVE_CONTROLS_FILE"
 echo "Output report: $REPORT_FILE"
-
-python - <<'PY'
-import gzip, csv, statistics, math, os, re, sys, platform
-from pathlib import Path
-from collections import Counter, defaultdict
-from datetime import datetime
-
-analysis = Path(os.environ.get('ANALYSIS_DIR', '.')).resolve() if os.environ.get('ANALYSIS_DIR') else Path.cwd().resolve()
-# Bash variables are not exported by default; read from shell-expanded config file via environment fallback below.
-PY
 
 # Export paths for Python
 export ANALYSIS_DIR PROJECT_DIR ORIGINAL_FASTQ_DIR LIBRARY_FILE NEGATIVE_CONTROLS_FILE COUNT_FILE COUNT_SUMMARY COUNT_LOG TEST_DIR REPORT_FILE
@@ -336,7 +326,7 @@ if fastqc_html:
         lines.append(f'| {md_escape(h.parent.name)} | {md_escape(h.name)} | {size_kb:.1f} | `{h}` |\n')
 
 lines.append('\n## 2. FASTQ/read quality and guide structure\n\n')
-lines.append('Expected read structure inferred from data: **22 nt leader + 20 nt sgRNA + scaffold**. Correct MAGeCK parameter: `--trim-5 22`.\n\n')
+lines.append('This QC check assumes a **22 nt leader + 20 nt sgRNA + scaffold** design and compares trims of 22 and 23 nt. Confirm the library design before applying it to another screen.\n\n')
 lines.append('| FASTQ | Reads | Mean length | GC % | N % | Mean Q first 100k reads | Min positional Q | Leader22 % | Scaffold after trim22 % | Library match trim22 % | Library match trim23 % | Negative-control read % |\n')
 lines.append('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n')
 for s in fastq_stats:
@@ -344,7 +334,10 @@ for s in fastq_stats:
         lines.append(f"| {md_escape(s['file'])} | ERROR: {md_escape(s['error'])} | | | | | | | | | | |\n")
     else:
         lines.append(f"| {md_escape(s['file'])} | {s['reads']:,} | {s['mean_len']:.1f} | {s['gc_pct']:.1f} | {s['n_pct']:.4f} | {s['mean_q']:.1f} | {s['min_pos_q']:.1f} | {s['leader22_pct']:.2f} | {s['scaffold22_pct']:.2f} | {s['guide22_pct']:.2f} | {s['guide23_pct']:.2f} | {s['neg_read_pct']:.3f} |\n")
-lines.append('\nInterpretation: high library match with trim22 and very low match with trim23 confirms that `--trim-5 22` is the appropriate choice.\n')
+for s in fastq_stats:
+    if 'error' not in s:
+        better = '22 nt' if s['guide22_pct'] > s['guide23_pct'] else '23 nt or another offset'
+        lines.append(f"\n- `{md_escape(s['file'])}`: higher library match with **{better}** trim ({s['guide22_pct']:.2f}% at 22 nt; {s['guide23_pct']:.2f}% at 23 nt).\n")
 
 lines.append('\n## 3. Library/probe composition\n\n')
 lines.append(f'- Total sgRNA/probes parsed from library: **{len(guides)}**\n')
@@ -394,7 +387,7 @@ if count_summary:
     lines.append('|---|---:|---:|---:|---:|---:|---:|\n')
     for r in count_summary:
         lines.append(f"| {r.get('Label','NA')} | {int(float(r.get('Reads',0))):,} | {int(float(r.get('Mapped',0))):,} | {100*float(r.get('Percentage',0)):.2f} | {r.get('TotalsgRNAs','NA')} | {r.get('Zerocounts','NA')} | {float(r.get('GiniIndex',0)):.3f} |\n")
-    lines.append('\nInterpretation: mapping around 79–87%, low Gini index (~0.09–0.11), and limited zero-count sgRNAs indicate good count performance for this CRISPR screen.\n')
+    lines.append('\nReview mapping, Gini index, and zero-count sgRNAs against the expected values for this library and sequencing run.\n')
 else:
     lines.append('MAGeCK count summary not found or empty.\n')
 
@@ -420,10 +413,10 @@ else:
     lines.append('No MAGeCK test `*.gene_summary.txt` files found. Run MAGeCK test comparisons first.\n')
 
 lines.append('\n## 8. Conclusions\n\n')
-lines.append('- Correct trim setting for this dataset: **`--trim-5 22`**.\n')
+lines.append('- Compare the library-match percentages above with the trim setting recorded in the MAGeCK count log.\n')
 lines.append('- MAGeCK count performance should be evaluated by mapping %, zero-count sgRNAs, and Gini index.\n')
-lines.append('- Negative controls are present in the project folder and their count distribution is reported above; these are appropriate for `--norm-method control`.\n')
-lines.append('- Treatment comparisons should use untreated as biological control, while untreated vs T0 evaluates growth/selection from baseline.\n')
+lines.append('- Confirm that the negative-control IDs match count-table sgRNA IDs before using `--norm-method control`.\n')
+lines.append('- Check that each MAGeCK treatment and control label matches the intended biological comparison.\n')
 lines.append('- If the original FASTQ folder contains FastQC/MultiQC reports, add those files or keep the folder mounted to include official sequencer-level QC in this report.\n')
 
 report_path.write_text(''.join(lines))

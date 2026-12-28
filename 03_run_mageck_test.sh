@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-MAGECK_ENV="${MAGECK_ENV:-mageck}"
+MAGECK_ENV="${MAGECK_ENV-mageck}"
 PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 ANALYSIS_DIR="${ANALYSIS_DIR:-${PROJECT_DIR}/analysis}"
 OUT_DIR="${OUT_DIR:-${ANALYSIS_DIR}/mageck_test_trim_22}"
@@ -31,12 +31,24 @@ if [[ -n "${MAGECK_ENV}" ]]; then
   fi
 fi
 
-COUNT_FILE="${COUNT_FILE:-${ANALYSIS_DIR}/mageck_count_trim_22_aug_2026.count.txt}"
-FIXED_COUNT_FILE="${FIXED_COUNT_FILE:-${OUT_DIR}/mageck_count_trim_22_aug_2026.fixed_gene.count.txt}"
+COUNT_PREFIX="${COUNT_PREFIX:-${ANALYSIS_DIR}/${OUTPUT_PREFIX:-mageck_count_trim_22_aug_2026}}"
+COUNT_FILE="${COUNT_FILE:-${COUNT_PREFIX}.count.txt}"
+FIXED_COUNT_FILE="${FIXED_COUNT_FILE:-${OUT_DIR}/$(basename "${COUNT_PREFIX}").fixed_gene.count.txt}"
 NEGATIVE_CONTROLS="${NEGATIVE_CONTROLS:-${PROJECT_DIR}/input/negative_controls.txt}"
 TREATMENT_LABEL="${TREATMENT_LABEL:-S68582_HCC_starv}"
 CONTROL_LABEL="${CONTROL_LABEL:-S68581_HCC_UN}"
 COMPARISON_NAME="${COMPARISON_NAME:-starv_vs_UN}"
+
+[[ -f "${COUNT_FILE}" && -f "${NEGATIVE_CONTROLS}" ]] || {
+  echo "ERROR: missing count table or negative-control ID file" >&2
+  exit 1
+}
+if [[ "${TREATMENT_LABEL}" == "${CONTROL_LABEL}" ]] || ! awk -F '\t' -v t="${TREATMENT_LABEL}" -v c="${CONTROL_LABEL}" '
+  NR==1 { for (i=3; i<=NF; i++) { if ($i==t) found_t=1; if ($i==c) found_c=1 }; exit !(found_t && found_c) }
+' "${COUNT_FILE}"; then
+  echo "ERROR: treatment and control must be distinct columns in ${COUNT_FILE}" >&2
+  exit 1
+fi
 
 # MAGeCK expects each sgRNA to have a gene label. Assign missing gene labels to
 # NonTargeting in a local copy of the count file.
